@@ -1,0 +1,65 @@
+'use strict';
+
+// Node worker 绾跨▼鑴氭湰锛岀粷涓嶅紩鐢ㄦ祻瑙堝櫒绔?HFS銆?
+// 鑻ユ棩蹇楀嚭鐜?"HFS is not defined" 鎸囧悜鏈枃浠讹紝璇存槑琚墠绔剼鏈鐩栦簡銆?
+
+const { parentPort, isMainThread } = require('worker_threads');
+const fs = require('fs');
+const { promisify } = require('util');
+
+if (isMainThread) {
+    console.error('worker.js must be run as a worker thread, not the main thread');
+    process.exit(1);
+}
+
+const readFile = promisify(fs.readFile);
+let isTerminating = false;
+
+async function readPsd(filePath) {
+    if (isTerminating) {
+        throw new Error('Worker is terminating');
+    }
+    return await readFile(filePath);
+}
+
+parentPort.on('message', async (message) => {
+    if (isTerminating) return;
+
+    if (message.type === 'read') {
+        try {
+            const buffer = await readPsd(message.filePath);
+            if (!isTerminating) {
+                parentPort.postMessage({
+                    success: true,
+                    buffer: buffer,
+                    filePath: message.filePath
+                });
+            }
+        } catch (err) {
+            if (!isTerminating) {
+                parentPort.postMessage({
+                    success: false,
+                    error: err.message,
+                    filePath: message.filePath
+                });
+            }
+            console.error(`Worker failed task: ${message.filePath}`, err.message);
+        }
+    } else if (message.type === 'shutdown') {
+        isTerminating = true;
+        setTimeout(() => {
+            process.exit(0);
+        }, 100);
+    }
+});
+
+process.on('uncaughtException', (err) => {
+    console.error('Worker uncaughtException:', err);
+});
+
+process.on('unhandledRejection', (err) => {
+    console.error('Worker unhandledRejection:', err);
+});
+
+process.on('SIGTERM', () => { isTerminating = true; process.exit(0); });
+process.on('SIGINT', () => { isTerminating = true; process.exit(0); });

@@ -1,7 +1,7 @@
 'use strict';
 
 exports.description = "PSD cached server-side support for HFS - converts PSD composite image to JPG on the fly for preview with Show and generates thumbnails"
-exports.version = 1.1
+exports.version = 1.4
 exports.apiRequired = 12.6
 exports.repo = "hugo529100/hfs-Psd-support"
 exports.preview = []
@@ -88,7 +88,7 @@ exports.init = function (api) {
     // 用 vm 在全局上下文执行 psd-reader.min.js，
     // 让它的 function PsdReader(...) 挂到 globalThis.PsdReader 上
     try {
-        const vendorPath = path.join(__dirname, 'vendor', 'psd-reader.min.js');
+        const vendorPath = path.join(__dirname, 'vendor', 'psd-reader.min.txt');
         const code = fs.readFileSync(vendorPath, 'utf8');
         vm.runInThisContext(code, { filename: vendorPath });
 
@@ -104,7 +104,9 @@ exports.init = function (api) {
     const pluginDir = __dirname;
     cacheDir = path.join(pluginDir, 'cache');
     thumbCacheDir = path.join(pluginDir, 'thumb-cache');
-    const workerPath = path.join(pluginDir, 'worker.js');
+    const workerSource = fs.readFileSync(path.join(pluginDir, 'worker.txt'), 'utf8');
+    const immediateQueue = [];
+    const backgroundQueue = [];
 
     if (!fs.existsSync(thumbCacheDir)) {
         fs.mkdirSync(thumbCacheDir, { recursive: true });
@@ -352,7 +354,7 @@ exports.init = function (api) {
     let lastRequestedFile = null;
 
     const createWorker = (id, role) => {
-        const worker = new Worker(workerPath);
+        const worker = new Worker(workerSource, { eval: true });
         worker.setMaxListeners(20);
         worker.isBusy = false;
         worker.id = id;
@@ -425,9 +427,6 @@ exports.init = function (api) {
     for (let i = 2; i <= backgroundWorkersCount + 1; i++) {
         workerPool.push(createWorker(i, 'background'));
     }
-
-    const immediateQueue = [];
-    const backgroundQueue = [];
 
     const processNextTask = (worker) => {
         if (worker.isBusy || worker.isTerminating) return;
